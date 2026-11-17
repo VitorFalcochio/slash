@@ -1,10 +1,11 @@
 // Roda dentro do Electron (chamado por make-icon.mjs): desenha electron/icon.svg em vários tamanhos
 // e grava electron/icon.png, electron/icon.ico, public/icon.png (logo do app) e src/app/favicon.ico.
-const { app, BrowserWindow } = require("electron");
-const fs = require("node:fs");
-const path = require("node:path");
+import { app, BrowserWindow } from "electron";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.join(__dirname, "..");
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SVG = path.join(root, "electron", "icon.svg");
 const MAX = 1024;
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];

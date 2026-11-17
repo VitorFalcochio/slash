@@ -13,5 +13,5 @@ const electronPath = createRequire(import.meta.url)("electron");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
-const { status } = spawnSync(electronPath, [join(here, "render-icon.cjs")], { stdio: "inherit", env });
+const { status } = spawnSync(electronPath, [join(here, "render-icon.mjs")], { stdio: "inherit", env });
 process.exit(status ?? 1);

@@ -28,9 +28,22 @@ import { cn } from "@/lib/utils";
 import { sortByName, sortDocs, useDocuments, type Doc, type Folder } from "@/store/documents";
 import { useUi } from "@/store/ui";
 
-export function DocTree({ parentId, level = 0 }: { parentId: string | null; level?: number }) {
+export function DocTree({
+  parentId,
+  level = 0,
+  hideFoldered,
+}: {
+  parentId: string | null;
+  level?: number;
+  /** Esconde as páginas que já estão em alguma pasta (usado na seção "Privado"). */
+  hideFoldered?: boolean;
+}) {
   const docs = useDocuments((s) => s.docs);
-  const children = sortDocs(Object.values(docs).filter((d) => d.parentId === parentId && !d.isArchived));
+  const folders = useDocuments((s) => s.folders);
+  const foldered = hideFoldered ? new Set(Object.values(folders).flatMap((f) => f.docIds)) : null;
+  const children = sortDocs(
+    Object.values(docs).filter((d) => d.parentId === parentId && !d.isArchived && !foldered?.has(d.id)),
+  );
 
   if (level > 0 && children.length === 0) {
     return (
@@ -60,6 +73,8 @@ export function DocItem({
   const { create, archive } = useDocuments();
   const [expanded, setExpanded] = useState(false);
   const active = activeId === doc.id;
+  // Dentro de pasta a página é "folha": mostra uma bolinha e não aceita subpáginas.
+  const nestable = !flat && !folderId;
 
   const onCreateChild = () => {
     const id = create(doc.id);
@@ -83,7 +98,12 @@ export function DocItem({
           active && "bg-hover font-medium text-foreground",
         )}
       >
-        {!flat && (
+        {folderId && (
+          <span className="flex h-5 w-3 shrink-0 items-center justify-end" aria-hidden>
+            <span className="size-1 rounded-full bg-muted" />
+          </span>
+        )}
+        {nestable && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -96,7 +116,7 @@ export function DocItem({
           </button>
         )}
         <span className="flex size-5 shrink-0 items-center justify-center text-[15px]">
-          <DocIcon icon={doc.icon} />
+          <DocIcon icon={doc.icon} kind={doc.kind} />
         </span>
         <span className="flex-1 truncate"><EmojiText text={docTitle(doc.title)} /></span>
         {doc.isLocked && (
@@ -125,7 +145,7 @@ export function DocItem({
               />
             )}
           </Popover>
-          {!flat && (
+          {nestable && (
             <button
               onClick={onCreateChild}
               className="flex size-5 items-center justify-center rounded text-muted hover:bg-hover"
@@ -136,7 +156,7 @@ export function DocItem({
           )}
         </div>
       </div>
-      {!flat && expanded && <DocTree parentId={doc.id} level={level + 1} />}
+      {nestable && expanded && <DocTree parentId={doc.id} level={level + 1} />}
     </>
   );
 }

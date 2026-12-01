@@ -92,7 +92,7 @@ export function SearchCommand() {
                 onClick={() => open(doc.id)}
                 className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", i === selected && "bg-hover")}
               >
-                <DocIcon icon={doc.icon} />
+                <DocIcon icon={doc.icon} kind={doc.kind} />
                 <span className="flex-1 truncate"><EmojiText text={docTitle(doc.title)} /></span>
                 {doc.isLocked && <Lock className="size-3.5 shrink-0 text-muted" aria-label="Protegida com senha" />}
                 {docTags(doc, tags).slice(0, 3).map((t) => (

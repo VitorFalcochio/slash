@@ -159,6 +159,7 @@ function AppearanceSection() {
             { value: "sans", label: <span>Padrão</span> },
             { value: "serif", label: <span className="font-serif">Serifa</span> },
             { value: "mono", label: <span className="font-mono">Mono</span> },
+            { value: "hand", label: <span className="font-hand text-[15px]">À mão</span> },
           ]}
           onChange={(font) => settings.set({ font })}
         />

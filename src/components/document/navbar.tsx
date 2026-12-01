@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Globe, Lock, LockOpen, Menu, MoreHorizontal, Star, Trash2 } from "lucide-react";
+import { Check, Copy, FileText, Globe, Lock, LockOpen, Menu, MoreHorizontal, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
@@ -12,6 +12,7 @@ import { MenuItem, Popover } from "@/components/ui/popover";
 import { useLock } from "@/lib/lock";
 import { cn } from "@/lib/utils";
 import { useDocuments, type Doc } from "@/store/documents";
+import { useSettings, type FontStyle } from "@/store/settings";
 import { useUi } from "@/store/ui";
 
 function useAncestors(doc: Doc) {
@@ -44,13 +45,28 @@ export function Navbar({ doc }: { doc: Doc }) {
         {chain.map((item, i) => (
           <Fragment key={item.id}>
             {i > 0 && <span className="text-muted">/</span>}
+            {item.id === doc.id && doc.kind === "canvas" && !doc.isArchived ? (
+              <span className="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-hover">
+                <DocIcon icon={doc.icon} kind={doc.kind} size={16} />
+                <input
+                  value={doc.title}
+                  onChange={(e) => update(doc.id, { title: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  placeholder="Sem título"
+                  size={Math.max(docTitle(doc.title).length, 8)}
+                  className="max-w-60 bg-transparent outline-none placeholder:text-muted"
+                  aria-label="Título da página"
+                />
+              </span>
+            ) : (
             <Link
               href={`/documents?id=${item.id}`}
               className="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-hover"
             >
-              <DocIcon icon={item.icon} size={16} />
+              <DocIcon icon={item.icon} kind={item.kind} size={16} />
               <span className="max-w-40 truncate"><EmojiText text={docTitle(item.title)} /></span>
             </Link>
+            )}
           </Fragment>
         ))}
       </div>
@@ -89,6 +105,7 @@ export function Navbar({ doc }: { doc: Doc }) {
       >
         {(close) => (
           <>
+            {doc.kind !== "canvas" && <PageFontPicker doc={doc} />}
             <MenuItem
               icon={<Copy />}
               onClick={() => {
@@ -108,6 +125,18 @@ export function Navbar({ doc }: { doc: Doc }) {
             >
               {doc.isLocked ? "Remover senha" : "Proteger com senha"}
             </MenuItem>
+            {doc.kind === "canvas" && (
+              <MenuItem
+                icon={<FileText />}
+                onClick={() => {
+                  update(doc.id, { kind: "page" });
+                  toast.success("A página voltou a ser texto. O desenho continua guardado.");
+                  close();
+                }}
+              >
+                Voltar para texto
+              </MenuItem>
+            )}
             {!doc.isArchived && (
               <MenuItem
                 icon={<Trash2 />}
@@ -125,6 +154,48 @@ export function Navbar({ doc }: { doc: Doc }) {
         )}
       </Popover>
     </nav>
+  );
+}
+
+const PAGE_FONTS: { value: FontStyle; label: string; className: string }[] = [
+  { value: "sans", label: "Padrão", className: "font-sans" },
+  { value: "serif", label: "Serifa", className: "font-serif" },
+  { value: "mono", label: "Mono", className: "font-mono" },
+  { value: "hand", label: "À mão", className: "font-hand" },
+];
+
+/** Fonte só desta página (como no Notion). Sem escolha, a página segue a fonte das Configurações. */
+function PageFontPicker({ doc }: { doc: Doc }) {
+  const update = useDocuments((s) => s.update);
+  const appFont = useSettings((s) => s.font);
+  const current = doc.font ?? appFont;
+
+  return (
+    <div className="mb-1 border-b border-border px-1 pt-1 pb-2">
+      <div className="flex items-center justify-between px-1 pb-1.5 text-xs text-muted">
+        <span>Fonte da página</span>
+        {doc.font && (
+          <button onClick={() => update(doc.id, { font: undefined })} className="hover:text-foreground hover:underline">
+            Usar a das Configurações
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-4 gap-1">
+        {PAGE_FONTS.map((font) => (
+          <button
+            key={font.value}
+            onClick={() => update(doc.id, { font: font.value })}
+            className={cn(
+              "flex flex-col items-center gap-0.5 rounded-md py-1.5 hover:bg-hover",
+              current === font.value && "bg-hover text-accent",
+            )}
+          >
+            <span className={cn("text-xl leading-none", font.className)}>Aa</span>
+            <span className="text-[11px] text-muted">{font.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

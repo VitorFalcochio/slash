@@ -34,7 +34,7 @@ export function PreviewView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto pb-40">
+    <div data-font={doc.font} className="h-full overflow-y-auto pb-40">
       {!(doc.isLocked && !unlocked) && <Cover cover={doc.coverImage} preview />}
       <div className="doc-width mx-auto">
         <Toolbar doc={doc} preview />

@@ -8,13 +8,14 @@ import { ArchivedBanner, Navbar } from "@/components/document/navbar";
 import { Toolbar } from "@/components/document/toolbar";
 import { LockScreen } from "@/components/lock/lock-screen";
 import { useLock } from "@/lib/lock";
-import { savePageContent } from "@/lib/page-content";
+import { canvasContentId, savePageContent } from "@/lib/page-content";
 import { usePageContent } from "@/lib/use-page-content";
 import { useEffect } from "react";
 import { useDocuments, type Doc } from "@/store/documents";
 import { useSettings } from "@/store/settings";
 
 const Editor = dynamic(() => import("@/components/editor/editor"), { ssr: false });
+const Canvas = dynamic(() => import("@/components/canvas/canvas"), { ssr: false });
 
 export function DocumentView({ id }: { id: string }) {
   const doc = useDocuments((s) => s.docs[id]);
@@ -44,7 +45,7 @@ export function DocumentView({ id }: { id: string }) {
   // Página protegida e bloqueada: só o título aparece (sem capa, etiquetas nem conteúdo).
   if (doc.isLocked && !unlocked) {
     return (
-      <div data-doc={doc.id} className="pb-40">
+      <div data-doc={doc.id} data-font={doc.font} className="pb-40">
         <Navbar doc={doc} />
         {doc.isArchived && <ArchivedBanner doc={doc} />}
         <div className="doc-width mx-auto pt-12">
@@ -55,8 +56,19 @@ export function DocumentView({ id }: { id: string }) {
     );
   }
 
+  // Canvas: o quadro ocupa a tela toda abaixo da barra do topo (o título é editado na própria barra).
+  if (doc.kind === "canvas") {
+    return (
+      <div data-doc={doc.id} className="flex h-full flex-col">
+        <Navbar doc={doc} />
+        {doc.isArchived && <ArchivedBanner doc={doc} />}
+        <CanvasBody doc={doc} />
+      </div>
+    );
+  }
+
   return (
-    <div data-doc={doc.id} className="pb-40">
+    <div data-doc={doc.id} data-font={doc.font} className="pb-40">
       <Navbar doc={doc} />
       {doc.isArchived && <ArchivedBanner doc={doc} />}
       <Cover cover={doc.coverImage} onChange={(coverImage) => update(doc.id, { coverImage })} />
@@ -65,6 +77,29 @@ export function DocumentView({ id }: { id: string }) {
         <DocTags doc={doc} />
         <PageBody doc={doc} />
       </div>
+    </div>
+  );
+}
+
+function CanvasBody({ doc }: { doc: Doc }) {
+  const update = useDocuments((s) => s.update);
+  const contentId = canvasContentId(doc.id);
+  const page = usePageContent(contentId);
+
+  return (
+    <div className="slash-canvas min-h-0 flex-1 overflow-hidden border-t border-border">
+      {page.status === "ready" && (
+        <Canvas
+          key={doc.id}
+          initialContent={page.content}
+          onChange={(serialize) => savePageContent(contentId, serialize, () => update(doc.id, {}))}
+        />
+      )}
+      {page.status === "error" && (
+        <p className="p-4 text-sm text-red-500">
+          Não foi possível abrir o desenho desta página. Para não perder nada, ele não será editado agora.
+        </p>
+      )}
     </div>
   );
 }
@@ -83,6 +118,7 @@ function PageBody({ doc }: { doc: Doc }) {
         <Editor
           key={doc.id}
           initialContent={page.content}
+          onConvertToCanvas={() => update(doc.id, { kind: "canvas" })}
           onChange={(serialize) =>
             // Depois da pausa, grava o arquivo da página e atualiza a data de edição
             // (e descarta o conteúdo antigo do arquivo principal, se ainda estiver lá).

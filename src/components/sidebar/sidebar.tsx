@@ -117,7 +117,7 @@ export function Sidebar() {
         </Section>
 
         <Section title="Privado" onAdd={onCreate}>
-          <DocTree parentId={null} />
+          <DocTree parentId={null} hideFoldered />
           <NavButton icon={<Plus />} onClick={onCreate}>
             Adicionar página
           </NavButton>

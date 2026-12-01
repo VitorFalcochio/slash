@@ -2,8 +2,9 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { deletePageContent } from "@/lib/page-content";
+import { canvasContentId, deletePageContent } from "@/lib/page-content";
 import { appStorage, backend } from "@/lib/storage";
+import type { FontStyle } from "@/store/settings";
 
 export type Doc = {
   id: string;
@@ -16,6 +17,10 @@ export type Doc = {
    * e é migrado para lá na primeira abertura.
    */
   content?: string;
+  /** "canvas" mostra um quadro de desenho no lugar do texto (o texto fica guardado). */
+  kind?: "page" | "canvas";
+  /** Fonte só desta página; sem valor, segue a das Configurações. */
+  font?: FontStyle;
   /** Etiquetas aplicadas na página. */
   tagIds?: string[];
   /** Pede a senha mestra antes de mostrar o conteúdo (ver lib/lock.ts). */
@@ -145,7 +150,10 @@ export const useDocuments = create<DocumentsState>()(
       // Excluir de vez também tira a página (e as subpáginas) de todas as pastas.
       remove: (id) => {
         const toRemove = new Set([id, ...descendants(get().docs, id)]);
-        for (const target of toRemove) void deletePageContent(target);
+        for (const target of toRemove) {
+          void deletePageContent(target);
+          void deletePageContent(canvasContentId(target));
+        }
         set((s) => ({
           docs: Object.fromEntries(Object.entries(s.docs).filter(([key]) => !toRemove.has(key))),
           folders: Object.fromEntries(

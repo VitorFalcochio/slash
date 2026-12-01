@@ -4,7 +4,10 @@ import { appStorage, backend } from "./storage";
 
 const SAVE_DELAY = 500;
 
-const key = (id: string) => `page-${id}`;
+// O desenho de uma página-canvas usa o id "canvas:<id>" nas funções abaixo (arquivo próprio).
+const CANVAS = "canvas:";
+const key = (id: string) => (id.startsWith(CANVAS) ? `canvas-${id.slice(CANVAS.length)}` : `page-${id}`);
+export const canvasContentId = (id: string) => `${CANVAS}${id}`;
 
 type Pending = { timer: ReturnType<typeof setTimeout>; serialize: () => string; onSaved?: () => void };
 const pending = new Map<string, Pending>();

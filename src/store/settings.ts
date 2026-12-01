@@ -14,7 +14,8 @@ export const ACCENTS = [
 ] as const;
 
 export type Accent = (typeof ACCENTS)[number]["id"];
-export type FontStyle = "sans" | "serif" | "mono";
+/** "hand" é a Excalifont, a letra de mão do canvas. */
+export type FontStyle = "sans" | "serif" | "mono" | "hand";
 export type FontSize = "small" | "normal" | "large";
 export type ThemeChoice = "light" | "dark" | "system";
 

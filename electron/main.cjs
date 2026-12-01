@@ -68,9 +68,12 @@ function safeJoin(root, relative) {
 // ---------- Banco de dados (arquivos JSON em DATA_DIR) ----------
 
 // "page-<uuid>" é o conteúdo de uma página, guardado em pages/<uuid>.json (um arquivo por página).
+// "canvas-<uuid>" é o desenho da página quando ela vira canvas, em pages/<uuid>.excalidraw.
 function storeFile(name) {
   const page = /^page-([0-9a-f-]{36})$/.exec(name);
   if (page) return path.join(PAGES_DIR, `${page[1]}.json`);
+  const canvas = /^canvas-([0-9a-f-]{36})$/.exec(name);
+  if (canvas) return path.join(PAGES_DIR, `${canvas[1]}.excalidraw`);
   if (!/^[\w-]+$/.test(name)) throw new Error(`Nome de armazenamento inválido: ${name}`);
   return path.join(DATA_DIR, `${name}.json`);
 }

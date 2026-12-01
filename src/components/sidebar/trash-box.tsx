@@ -60,7 +60,7 @@ export function TrashBox({ onNavigate }: { onNavigate: () => void }) {
             }}
             className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-hover"
           >
-            <DocIcon icon={doc.icon} />
+            <DocIcon icon={doc.icon} kind={doc.kind} />
             <span className="flex-1 truncate"><EmojiText text={docTitle(doc.title)} /></span>
             <button
               onClick={(e) => {

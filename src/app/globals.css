@@ -1,5 +1,59 @@
 @import "tailwindcss";
 
+/*
+ * Excalifont: a letra de mão do canvas, também disponível para as páginas (Configurações > Aparência).
+ * Os arquivos vêm do Excalidraw (copiados por scripts/copy-excalidraw.mjs); cada um cobre uma
+ * faixa de caracteres e o navegador só baixa os que forem usados.
+ */
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+20-7e,U+a0-a3,U+a5-a6,U+a8-ab,U+ad-b1,U+b4,U+b6-b8,U+ba-ff,U+131,U+152-153,U+2bc,U+2c6,U+2da,U+2dc,U+304,U+308,U+2013-2014,U+2018-201a,U+201c-201e,U+2020,U+2022,U+2024-2026,U+2030,U+2039-203a,U+20ac,U+2122,U+2212;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-be310b9bcd4f1a43f571c46df7809174.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+100-130,U+132-137,U+139-149,U+14c-151,U+154-17e,U+192,U+1fc-1ff,U+218-21b,U+237,U+1e80-1e85,U+1ef2-1ef3,U+2113;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-b9dcf9d2e50a1eaf42fc664b50a3fd0d.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+400-45f,U+490-491,U+2116;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-41b173a47b57366892116a575a43e2b6.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+37e,U+384-38a,U+38c,U+38e-393,U+395-3a1,U+3a3-3a8,U+3aa-3cf,U+3d7;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-3f2c5db56cc93c5a6873b1361d730c16.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+2c7,U+2d8-2d9,U+2db,U+2dd,U+302,U+306-307,U+30a-30c,U+326-328,U+212e,U+2211,U+fb01-fb02;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-349fac6ca4700ffec595a7150a0d1e1d.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+462-463,U+472-475,U+4d8-4d9,U+4e2-4e3,U+4e6-4e9,U+4ee-4ef;
+}
+
+@font-face {
+  font-family: "Excalifont";
+  src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-623ccf21b21ef6b3a0d87738f77eb071.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+300-301,U+303;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -31,6 +85,7 @@
   --color-border: var(--border);
   --color-accent: var(--accent);
   --font-sans: var(--font-inter), ui-sans-serif, -apple-system, "Segoe UI", Helvetica, sans-serif;
+  --font-hand: "Excalifont", "Segoe Print", "Comic Sans MS", cursive;
 }
 
 html,
@@ -54,21 +109,73 @@ body {
   --bn-colors-editor-background: transparent;
 }
 
-/* Configurações > Aparência (atributos aplicados no <html> por settings-applier.tsx) */
-[data-font="serif"] :is(.bn-default-styles, .doc-title) {
+/*
+ * Fonte e tamanho do texto das páginas. O <html> recebe a escolha das Configurações
+ * (settings-applier.tsx) e a página pode ter a própria (data-font em [data-doc]).
+ * As variáveis herdam do elemento mais próximo, então a escolha da página ganha da geral.
+ */
+[data-font="sans"] {
+  --page-font: var(--font-sans);
+  --page-font-scale: 1;
+}
+
+[data-font="serif"] {
+  --page-font: ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --page-font-scale: 1;
+}
+
+[data-font="mono"] {
+  --page-font: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+  --page-font-scale: 1;
+}
+
+/* A letra de mão é mais miúda: um pouco maior para ler igual às outras. */
+[data-font="hand"] {
+  --page-font: var(--font-hand);
+  --page-font-scale: 1.1;
+}
+
+[data-font-size="small"] {
+  --page-text-size: 14px;
+}
+
+[data-font-size="normal"] {
+  --page-text-size: 16px;
+}
+
+[data-font-size="large"] {
+  --page-text-size: 18px;
+}
+
+[data-font] :is(.bn-default-styles, .doc-title) {
+  font-family: var(--page-font);
+}
+
+/* Fonte de um trecho do texto (botão "Fonte" da barra de formatação, ver editor/font-style.tsx). */
+[data-inline-font="sans"] {
+  font-family: var(--font-sans);
+}
+
+[data-inline-font="serif"] {
   font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif;
 }
 
-[data-font="mono"] :is(.bn-default-styles, .doc-title) {
+[data-inline-font="mono"] {
   font-family: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
 }
 
-[data-font-size="small"] .bn-default-styles {
-  font-size: 14px;
+/* O tamanho é relativo ao da página: se a página já é à mão, o trecho não cresce de novo. */
+[data-inline-font="hand"] {
+  font-family: var(--font-hand);
+  font-size: calc(1em * 1.1 / var(--page-font-scale, 1));
 }
 
-[data-font-size="large"] .bn-default-styles {
-  font-size: 18px;
+[data-inline-font]:not([data-inline-font="hand"]) {
+  font-size: calc(1em / var(--page-font-scale, 1));
+}
+
+[data-font-size] .bn-default-styles {
+  font-size: calc(var(--page-text-size, 16px) * var(--page-font-scale, 1));
 }
 
 .doc-width {
@@ -77,6 +184,215 @@ body {
 
 [data-full-width] .doc-width {
   max-width: none;
+}
+
+/*
+ * Canvas (Excalidraw) com as cores do app no lugar do roxo/cinza padrão dele.
+ * O seletor repetido ganha do ".excalidraw.theme--dark" do próprio Excalidraw;
+ * como os tokens já mudam com o tema, uma regra serve para claro e escuro.
+ */
+.slash-canvas {
+  background: var(--background);
+}
+
+.slash-canvas .excalidraw.excalidraw {
+  --ui-font: var(--font-sans);
+  --default-bg-color: var(--background);
+  --island-bg-color: var(--sidebar);
+  --popup-bg-color: var(--sidebar);
+  --popup-secondary-bg-color: var(--background);
+  --popup-text-color: var(--foreground);
+  --sidebar-bg-color: var(--sidebar);
+  --input-bg-color: var(--background);
+  --input-hover-bg-color: var(--hover);
+  --input-border-color: var(--border);
+  --input-label-color: var(--foreground);
+  --default-border-color: var(--border);
+  --sidebar-border-color: var(--border);
+  --dialog-border-color: var(--border);
+  --keybinding-color: var(--muted);
+  --text-primary-color: var(--foreground);
+  --link-color: var(--accent);
+  --overlay-bg-color: transparent;
+
+  --color-surface-lowest: var(--background);
+  --color-surface-low: var(--sidebar);
+  --color-surface-mid: var(--sidebar);
+  --color-surface-high: color-mix(in srgb, var(--foreground) 9%, var(--sidebar));
+  --color-on-surface: var(--foreground);
+  --color-border-outline: var(--muted);
+  --color-border-outline-variant: var(--border);
+  --button-hover-bg: var(--color-surface-high);
+  --button-active-bg: var(--color-surface-high);
+
+  --color-primary: var(--accent);
+  --color-primary-darker: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+  --color-primary-darkest: color-mix(in srgb, var(--accent) 76%, var(--foreground));
+  --color-primary-hover: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+  --color-primary-light: color-mix(in srgb, var(--foreground) 14%, var(--sidebar));
+  --color-primary-light-darker: color-mix(in srgb, var(--foreground) 20%, var(--sidebar));
+  --color-surface-primary-container: color-mix(in srgb, var(--foreground) 14%, var(--sidebar));
+  --color-on-primary-container: var(--foreground);
+  --color-brand-hover: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+  --color-brand-active: var(--accent);
+  --button-active-border: var(--accent);
+  --color-selection: var(--accent);
+  --select-highlight-color: var(--accent);
+  --focus-highlight-color: var(--accent);
+  --color-slider-track: color-mix(in srgb, var(--accent) 35%, var(--sidebar));
+
+  --shadow-island: 0 0 0 1px var(--border), 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* Fundo pontilhado; tamanho e posição acompanham o zoom e o arraste (ver canvas.tsx). */
+.slash-canvas-dots {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 16%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 24px 24px;
+}
+
+/* Barra de ferramentas: pílula embaixo, no centro, com o zoom encaixado no fim. */
+.slash-canvas .excalidraw .shapes-section {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.slash-canvas .excalidraw .App-toolbar {
+  border-radius: 9999px;
+  padding: 6px 10px;
+  padding-right: calc(var(--slash-zoom-w, 0px) + 22px);
+}
+
+.slash-canvas .excalidraw .App-toolbar .Stack_horizontal {
+  gap: 4px;
+}
+
+.slash-canvas .excalidraw .App-toolbar .ToolIcon__icon {
+  border-radius: 9999px;
+}
+
+.slash-canvas .excalidraw .App-toolbar__divider {
+  margin-inline: 4px;
+  background-color: var(--border);
+}
+
+.slash-canvas .excalidraw .ToolIcon__keybinding,
+.slash-canvas .excalidraw .HintViewer {
+  display: none;
+}
+
+.slash-canvas .excalidraw .zoom-actions {
+  position: absolute;
+  left: calc(50% + var(--slash-toolbar-w, 0px) / 2 - var(--slash-zoom-w, 0px) - 10px);
+  bottom: calc((var(--slash-toolbar-h, 0px) - var(--slash-zoom-h, 0px)) / 2);
+  background: transparent;
+  box-shadow: none;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  padding-left: 6px;
+}
+
+.slash-canvas .excalidraw .zoom-actions .zoom-button,
+.slash-canvas .excalidraw .zoom-actions .reset-zoom-button {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.slash-canvas .excalidraw .zoom-actions .reset-zoom-button {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* Desfazer/refazer e ajuda: pílulas discretas nos cantos de baixo. */
+.slash-canvas .excalidraw .undo-redo-buttons {
+  margin-left: 0;
+  border-radius: 9999px;
+  box-shadow: var(--shadow-island);
+}
+
+.slash-canvas .excalidraw .undo-redo-buttons .ToolIcon__icon,
+.slash-canvas .excalidraw .help-icon {
+  border-radius: 9999px;
+}
+
+.slash-canvas .excalidraw .help-icon {
+  box-shadow: var(--shadow-island);
+}
+
+/* Menu e Biblioteca: só os ícones, sem caixa, no canto de cima. */
+.slash-canvas .excalidraw .main-menu-trigger,
+.slash-canvas .excalidraw .default-sidebar-trigger {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.slash-canvas .excalidraw .main-menu-trigger:hover,
+.slash-canvas .excalidraw .default-sidebar-trigger:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+/* Menu do botão direito no mesmo estilo dos menus do app (components/ui/popover.tsx). */
+.slash-canvas .excalidraw .context-menu {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--background);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.slash-canvas .excalidraw .context-menu-item {
+  min-width: 13rem;
+  padding: 6px 8px 6px 26px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+
+.slash-canvas .excalidraw .context-menu-item.checkmark::before {
+  left: 9px;
+  color: var(--muted);
+}
+
+.slash-canvas .excalidraw .context-menu-item .context-menu-item__shortcut {
+  color: var(--muted);
+  opacity: 1;
+  font-size: 0.75rem;
+}
+
+.slash-canvas .excalidraw .context-menu-item:hover {
+  color: var(--foreground);
+  background-color: var(--hover);
+}
+
+.slash-canvas .excalidraw .context-menu-item:hover.dangerous {
+  background-color: color-mix(in srgb, #ef4444 14%, transparent);
+}
+
+.slash-canvas .excalidraw .context-menu-item.dangerous .context-menu-item__label,
+.slash-canvas .excalidraw .context-menu-item:hover.dangerous .context-menu-item__label {
+  color: #ef4444;
+}
+
+.slash-canvas .excalidraw .context-menu-item-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* Sem a barra no meio do topo, a Biblioteca iria para a coluna do meio; volta para o canto. */
+.slash-canvas .excalidraw .layer-ui__wrapper__top-right {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.slash-canvas .excalidraw .default-sidebar-trigger .sidebar-trigger__label {
+  display: none;
 }
 
 /* Emojis do editor renderizados com as imagens da Apple (ver apple-emoji-extension.ts). */

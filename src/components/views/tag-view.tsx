@@ -69,7 +69,7 @@ export function TagView({ id }: { id: string }) {
               onClick={() => router.push(`/documents?id=${doc.id}`)}
               className="flex w-full items-center gap-3 border-b border-border px-2 py-2.5 text-left text-sm hover:bg-hover"
             >
-              <DocIcon icon={doc.icon} />
+              <DocIcon icon={doc.icon} kind={doc.kind} />
               <span className="min-w-0 flex-1 truncate font-medium">
                 <EmojiText text={docTitle(doc.title)} />
               </span>

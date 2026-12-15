@@ -5,9 +5,9 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Processo principal e preload do Electron são CommonJS.
+  // Processo principal, preload do Electron e testes do Slash Connect são CommonJS.
   {
-    files: ["electron/**/*.cjs"],
+    files: ["electron/**/*.cjs", "tests/**/*.cjs"],
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   // Override default ignores of eslint-config-next.

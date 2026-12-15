@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld("slash", {
       return () => ipcRenderer.removeListener("update:status", listener);
     },
   },
+  connect: {
+    status: () => ipcRenderer.invoke("connect:status"),
+    setEnabled: (enabled) => ipcRenderer.invoke("connect:set-enabled", enabled),
+    getToken: () => ipcRenderer.invoke("connect:get-token"),
+    regenerateToken: () => ipcRenderer.invoke("connect:regenerate-token"),
+  },
   setSpellcheck: (enabled) => ipcRenderer.send("spellcheck:set", enabled),
   setTheme: (theme) => ipcRenderer.send("theme:set", theme),
 });

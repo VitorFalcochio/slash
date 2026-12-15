@@ -11,7 +11,8 @@
     "dist": "npm run build && electron-builder --win --publish never",
     "release": "npm run build && electron-builder --win --publish never && node scripts/publish-github.mjs",
     "lint": "eslint",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "test": "node --test tests/"
   },
   "devDependencies": {
     "@blocknote/core": "^0.56.0",

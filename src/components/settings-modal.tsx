@@ -2,6 +2,9 @@
 
 import {
   Archive,
+  Copy,
+  Eye,
+  EyeOff,
   FolderOpen,
   HardDrive,
   Info,
@@ -12,6 +15,7 @@ import {
   Moon,
   Palette,
   PenLine,
+  Plug,
   RefreshCw,
   RotateCw,
   Sun,
@@ -30,13 +34,14 @@ import { useDocuments } from "@/store/documents";
 import { ACCENTS, useSettings, type ThemeChoice } from "@/store/settings";
 import { useUi } from "@/store/ui";
 
-type SectionId = "appearance" | "editor" | "security" | "storage" | "shortcuts" | "about";
+type SectionId = "appearance" | "editor" | "security" | "storage" | "connect" | "shortcuts" | "about";
 
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Aparência", icon: Palette },
   { id: "editor", label: "Editor", icon: PenLine },
   { id: "security", label: "Segurança", icon: Lock },
   { id: "storage", label: "Armazenamento", icon: HardDrive },
+  { id: "connect", label: "Slash Connect", icon: Plug },
   { id: "shortcuts", label: "Atalhos", icon: Keyboard },
   { id: "about", label: "Sobre", icon: Info },
 ];
@@ -94,6 +99,7 @@ export function SettingsModal() {
           {section === "editor" && <EditorSection />}
           {section === "security" && <SecuritySection />}
           {section === "storage" && <StorageSection />}
+          {section === "connect" && <ConnectSection />}
           {section === "shortcuts" && <ShortcutsSection />}
           {section === "about" && <AboutSection />}
         </div>
@@ -385,6 +391,142 @@ function StorageSection() {
           <p className="text-sm text-muted">O Slash vai reiniciar sozinho em seguida.</p>
         </div>
       )}
+    </>
+  );
+}
+
+function connectStatusText(status: SlashConnectStatus | null) {
+  if (!status) return "...";
+  if (!status.enabled) return "Desligado. Nenhum programa consegue acessar seus dados.";
+  if (status.error) return status.error;
+  if (!status.running) return "Iniciando...";
+  const last = status.lastRequestAt
+    ? `último acesso às ${new Date(status.lastRequestAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+    : "nenhum acesso ainda";
+  return `Ativo em ${status.url} · ${status.requests} ${status.requests === 1 ? "requisição" : "requisições"} · ${last}`;
+}
+
+function ConnectSection() {
+  const slash = typeof window !== "undefined" ? window.slash : undefined;
+  const [status, setStatus] = useState<SlashConnectStatus | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [showToken, setShowToken] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Atualiza o status enquanto a seção está aberta (contagem de requisições, erros).
+  useEffect(() => {
+    if (!slash?.connect) return;
+    let alive = true;
+    const refresh = () => slash.connect.status().then((s) => alive && setStatus(s));
+    refresh();
+    const timer = setInterval(refresh, 3000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [slash]);
+
+  if (!slash?.connect) {
+    return <p className="py-6 text-sm text-muted">Disponível no app para desktop.</p>;
+  }
+
+  const onToggle = async (enabled: boolean) => {
+    setBusy(true);
+    try {
+      const next = await slash.connect.setEnabled(enabled);
+      setStatus(next);
+      if (enabled && next.error) toast.error(next.error);
+    } catch (error) {
+      toast.error(`Não foi possível ${enabled ? "ligar" : "desligar"}: ${ipcMessage(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revealToken = async () => {
+    if (showToken) return setShowToken(false);
+    setToken(await slash.connect.getToken());
+    setShowToken(true);
+  };
+
+  const copyToken = async () => {
+    await navigator.clipboard.writeText(token ?? (await slash.connect.getToken()));
+    toast.success("Token copiado");
+  };
+
+  const onRegenerate = async () => {
+    if (!confirm("Gerar um token novo? Programas que usam o token atual vão perder o acesso até receberem o novo.")) return;
+    setToken(await slash.connect.regenerateToken());
+    setShowToken(true);
+    toast.success("Token novo gerado");
+  };
+
+  const masked = "slc_" + "•".repeat(24);
+  const running = status?.enabled && status.running;
+
+  return (
+    <>
+      <Row
+        title="Ativar Slash Connect"
+        description="Permite que agentes de IA no seu computador consultem páginas, tarefas, agenda e diário. Somente leitura."
+      >
+        <Toggle checked={Boolean(status?.enabled)} onChange={onToggle} disabled={!status || busy} />
+      </Row>
+
+      <div className="border-b border-border py-4">
+        <p className="text-sm font-medium">Status</p>
+        <p className="mt-1 flex items-center gap-2 text-xs text-muted">
+          <span
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              running ? "bg-green-500" : status?.enabled && status.error ? "bg-red-500" : "bg-foreground/25",
+            )}
+          />
+          {connectStatusText(status)}
+        </p>
+      </div>
+
+      <div className="border-b border-border py-4">
+        <p className="text-sm font-medium">Token de acesso</p>
+        <p className="mt-0.5 text-xs text-muted">
+          Quem tiver o token consegue ler seus dados enquanto o Slash Connect estiver ligado. Não compartilhe.
+        </p>
+        <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-hover px-3 py-2">
+          <KeyRound className="size-4 shrink-0 text-muted" />
+          <code className="min-w-0 flex-1 truncate text-xs select-all">{showToken && token ? token : masked}</code>
+          <button
+            onClick={revealToken}
+            className="rounded p-1 text-muted hover:bg-background"
+            aria-label={showToken ? "Esconder token" : "Mostrar token"}
+          >
+            {showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button onClick={copyToken} icon={<Copy />}>
+            Copiar token
+          </Button>
+          <Button onClick={onRegenerate} icon={<RefreshCw />}>
+            Gerar novo token
+          </Button>
+        </div>
+      </div>
+
+      <div className="border-b border-border py-4">
+        <p className="text-sm font-medium">Como conectar</p>
+        <p className="mt-0.5 text-xs text-muted">
+          Clientes MCP por HTTP usam o endereço abaixo com o cabeçalho <code>Authorization: Bearer &lt;token&gt;</code>.
+        </p>
+        <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-hover px-3 py-2">
+          <Plug className="size-4 shrink-0 text-muted" />
+          <code className="min-w-0 flex-1 truncate text-xs select-all">{status?.mcpUrl ?? "..."}</code>
+        </div>
+      </div>
+
+      <p className="py-4 text-xs text-muted">
+        A API só aceita conexões deste computador (127.0.0.1) e nunca altera seus dados. Páginas na lixeira e páginas
+        protegidas por senha (com as subpáginas delas) ficam de fora de todas as consultas e buscas.
+      </p>
     </>
   );
 }

@@ -1,11 +1,12 @@
 // Processo principal do Electron: janela nativa, arquivos do app e banco de dados em disco.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell } = require("electron");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { setupUpdater } = require("./updater.cjs");
+const { createConnect } = require("./connect/index.cjs");
 
 // Configuração do app, fora da pasta de dados (é ela que diz onde a pasta de dados está).
 // SLASH_CONFIG_FILE troca o arquivo (usado em testes, para não mexer na configuração real).
@@ -291,6 +292,39 @@ ipcMain.handle("data:backup", async (e) => {
 
 ipcMain.handle("data:open-backup", (_e, dir) => (backupDirs.has(dir) ? shell.openPath(dir) : null));
 
+// ---------- Slash Connect (API local somente leitura para agentes de IA, ver docs/slash-connect.md) ----------
+
+// Só estes arquivos podem ser lidos pelo Slash Connect (as configurações, com o hash da senha, nunca).
+const CONNECT_READABLE = /^(slash-documents|slash-planner|(page|canvas)-[0-9a-f-]{36})$/;
+
+/** Leitura sem gravar nada: uma gravação ainda na fila é a versão mais nova do arquivo. */
+async function readForConnect(name) {
+  if (!CONNECT_READABLE.test(name)) throw new Error(`Leitura não permitida: ${name}`);
+  const file = storeFile(name);
+  const pending = pendingWrites.get(file);
+  if (pending) return pending.value;
+  try {
+    return await fsp.readFile(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+const connect = createConnect({
+  read: readForConnect,
+  readConfig,
+  writeConfig,
+  safeStorage,
+  version: app.getVersion(),
+  portOverride: Number(process.env.SLASH_CONNECT_PORT) || undefined,
+});
+
+ipcMain.handle("connect:status", () => connect.status());
+ipcMain.handle("connect:set-enabled", (_e, enabled) => connect.setEnabled(Boolean(enabled)));
+ipcMain.handle("connect:get-token", () => connect.getToken());
+ipcMain.handle("connect:regenerate-token", () => connect.regenerateToken());
+
 ipcMain.on("spellcheck:set", (e, enabled) => {
   e.sender.session.setSpellCheckerEnabled(Boolean(enabled));
 });
@@ -390,6 +424,7 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  connect.init().catch((error) => console.error("[Slash Connect] falha ao iniciar", error));
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 
   // Só o app instalado se atualiza; antes de instalar, grava o que estiver pendente.
@@ -417,6 +452,10 @@ app.on("before-quit", (event) => {
     flushedBeforeQuit = true;
     app.quit();
   });
+});
+
+app.on("will-quit", () => {
+  void connect.stop();
 });
 
 app.on("window-all-closed", () => {

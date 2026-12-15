@@ -48,7 +48,31 @@ interface SlashBridge {
     /** Avisa a cada mudança; devolve a função que para de ouvir. */
     onStatus: (callback: (status: SlashUpdateStatus) => void) => () => void;
   };
+  /** Slash Connect: API local somente leitura para agentes de IA (electron/connect/). */
+  connect: {
+    status: () => Promise<SlashConnectStatus>;
+    setEnabled: (enabled: boolean) => Promise<SlashConnectStatus>;
+    getToken: () => Promise<string>;
+    /** Gera um token novo; o anterior para de funcionar na hora. */
+    regenerateToken: () => Promise<string>;
+  };
   setSpellcheck: (enabled: boolean) => void;
+}
+
+interface SlashConnectStatus {
+  enabled: boolean;
+  running: boolean;
+  host: string;
+  port: number;
+  url: string;
+  mcpUrl: string;
+  /** Motivo de não estar rodando (ex.: porta ocupada). */
+  error: string | null;
+  startedAt: number | null;
+  requests: number;
+  lastRequestAt: number | null;
+  /** O token está cifrado pelo sistema (DPAPI no Windows). */
+  tokenEncrypted: boolean;
 }
 
 /** Estado da atualização automática (electron/updater.cjs). */

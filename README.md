@@ -12,6 +12,7 @@ npm start        # abre o Electron usando out/
 npm run dist     # build + instalador Windows em release/ (sem publicar)
 npm run release  # build + instalador + publica no GitHub Releases (atualização automática)
 npm run icon     # regera os ícones a partir de electron/icon.svg
+npm test         # testes do Slash Connect (node:test)
 ```
 
 > No PowerShell, se aparecer "a execução de scripts foi desabilitada", use `npm.cmd` no lugar de `npm`
@@ -46,6 +47,12 @@ app conseguir baixar sem senha.
 O instalador não é assinado digitalmente, então na primeira instalação o Windows SmartScreen pode
 avisar "editor desconhecido" (clique em *Mais informações → Executar assim mesmo*). As atualizações
 seguintes funcionam normalmente.
+
+## Slash Connect (integração com agentes de IA)
+
+API local **somente leitura** (REST + MCP) em `127.0.0.1`, protegida por token. Vem desligada; para ligar, use
+**Configurações → Slash Connect**. Páginas na lixeira e protegidas por senha nunca são expostas.
+Detalhes em [docs/slash-connect.md](docs/slash-connect.md). Testes: `npm test`.
 
 ## Onde ficam os dados
 

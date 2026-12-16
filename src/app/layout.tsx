@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
+import { ConnectBridge } from "@/components/providers/connect-bridge";
 import { ElectronBridge } from "@/components/providers/electron-bridge";
 import { SettingsApplier } from "@/components/providers/settings-applier";
 import { ThemeProvider } from "@/components/providers/theme-provider";
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="h-full">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <ElectronBridge />
+          <ConnectBridge />
           <SettingsApplier />
           <UpdateNotifier />
           {children}

@@ -20,6 +20,9 @@ export function backend(): StateStorage | null {
 let writesBlocked = false;
 let lastSaveErrorToast = 0;
 
+/** Falso quando a leitura falhou ao abrir (nesse estado nada é gravado, ver acima). */
+export const storageWritable = () => !writesBlocked;
+
 function reportSaveError(error: unknown) {
   console.error("Falha ao salvar", error);
   if (Date.now() - lastSaveErrorToast < 10_000) return;

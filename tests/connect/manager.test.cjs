@@ -24,9 +24,10 @@ function freePort() {
   });
 }
 
-function setup({ safeStorage = fakeSafeStorage, config = {}, portOverride } = {}) {
+function setup({ safeStorage = fakeSafeStorage, config = {}, portOverride, sendCommand } = {}) {
   let saved = structuredClone(config);
   const connect = createConnect({
+    sendCommand,
     read: makeStore().read,
     readConfig: () => structuredClone(saved),
     writeConfig: (c) => (saved = structuredClone(c)),
@@ -104,4 +105,38 @@ test("porta ocupada vira mensagem de erro no status, sem derrubar o app", async 
   assert.equal(status.running, false);
   assert.match(status.error, /já está em uso/);
   blocker.close();
+});
+
+test("permitir escrita: desligada por padrão, liga/desliga e é guardada", async () => {
+  const { connect, config } = setup();
+  assert.equal(connect.status().allowWrites, false);
+  assert.equal(connect.setAllowWrites(true).allowWrites, true);
+  assert.equal(config().connect.allowWrites, true);
+  assert.equal(connect.setAllowWrites(false).allowWrites, false);
+});
+
+test("escrita passa pela janela; erros dela viram erros da API", async () => {
+  const sent = [];
+  let reply = { ok: true, result: { id: "00000000-0000-4000-8000-000000000002" } };
+  const { connect } = setup({ sendCommand: async (c) => (sent.push(c), reply) });
+  connect.setAllowWrites(true);
+  const doc = await connect.services.updateDocument("00000000-0000-4000-8000-000000000002", { title: "x" });
+  assert.equal(doc.id, "00000000-0000-4000-8000-000000000002");
+  assert.deepEqual(sent, [{ op: "update", id: "00000000-0000-4000-8000-000000000002", title: "x" }]);
+  assert.equal(connect.status().writes, 1);
+  assert.ok(connect.status().lastWriteAt);
+
+  reply = { ok: false, error: { code: "app_unavailable", message: "O Slash ainda está carregando", status: 503 } };
+  await assert.rejects(connect.services.updateDocument("00000000-0000-4000-8000-000000000002", { title: "y" }), {
+    code: "app_unavailable",
+    status: 503,
+    message: "O Slash ainda está carregando",
+  });
+  assert.equal(connect.status().writes, 1, "falha não conta como escrita");
+});
+
+test("sem janela (sendCommand ausente) a escrita dá 503", async () => {
+  const { connect } = setup();
+  connect.setAllowWrites(true);
+  await assert.rejects(connect.services.createDocument({ title: "x" }), { code: "app_unavailable", status: 503 });
 });

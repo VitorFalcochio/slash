@@ -4,7 +4,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createServices } = require("../../electron/connect/services.cjs");
-const { createMcpHandler, TOOL_NAMES } = require("../../electron/connect/mcp.cjs");
+const { createMcpHandler, TOOL_NAMES, WRITE_TOOL_NAMES } = require("../../electron/connect/mcp.cjs");
 const { createHttpServer } = require("../../electron/connect/http-server.cjs");
 const { IDS, makeStore } = require("./fixtures.cjs");
 
@@ -68,11 +68,17 @@ test("recusa Host diferente (DNS rebinding) e requisições de páginas web (Ori
   assert.deepEqual(localhost.body, { name: "slash-connect", version: "9.9.9", readOnly: true });
 });
 
-test("somente leitura: métodos de escrita são recusados", async () => {
-  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+test("escrita desligada: rotas de escrita dão 403 e não existe DELETE", async () => {
+  for (const method of ["POST", "PUT", "DELETE"]) {
     const r = await request(port, { method, path: `/v1/documents/${IDS.reuniao}`, headers: auth, body: {} });
     assert.equal(r.status, 405, method);
   }
+  const json = { ...auth, "Content-Type": "application/json" };
+  const patch = await request(port, { method: "PATCH", path: `/v1/documents/${IDS.reuniao}`, headers: json, body: { title: "x" } });
+  assert.equal(patch.status, 403);
+  assert.equal(patch.body.error.code, "write_disabled");
+  const create = await request(port, { method: "POST", path: "/v1/documents", headers: json, body: { title: "x" } });
+  assert.equal(create.status, 403);
   assert.equal((await request(port, { path: "/mcp", headers: auth })).status, 405, "GET /mcp");
   assert.equal(JSON.stringify(store.files), writesBefore, "nenhum dado foi alterado");
 });
@@ -126,7 +132,7 @@ test("MCP: initialize, notificação, ping e tools/list", async () => {
 
   const list = await rpc(port, { jsonrpc: "2.0", id: 4, method: "tools/list" });
   const names = list.body.result.tools.map((t) => t.name);
-  assert.deepEqual(names, TOOL_NAMES);
+  assert.deepEqual(names, TOOL_NAMES, "sem escrita liberada, só ferramentas de leitura");
   for (const tool of list.body.result.tools) {
     assert.equal(tool.annotations.readOnlyHint, true, tool.name);
     assert.equal(tool.inputSchema.type, "object");
@@ -215,4 +221,111 @@ test("ponte stdio sem token devolve erro JSON-RPC", async () => {
   bridge.kill();
   assert.equal(line.id, 7);
   assert.match(line.error.message, /SLASH_CONNECT_TOKEN/);
+});
+
+// ---------- Escrita liberada ----------
+
+test("escrita liberada: REST cria, renomeia, acrescenta e substitui", async (t) => {
+  const writeStore = makeStore();
+  const commands = [];
+  const dispatch = async (command) => {
+    commands.push(command);
+    const data = JSON.parse(writeStore.files["slash-documents"]);
+    if (command.op === "create") {
+      const id = "00000000-0000-4000-8000-000000000999";
+      data.state.docs[id] = { id, title: command.title, parentId: command.parentId, isArchived: false, createdAt: 1, updatedAt: 1 };
+      writeStore.files["slash-documents"] = JSON.stringify(data);
+      if (command.content) writeStore.files[`page-${id}`] = command.content;
+      return { id };
+    }
+    if (command.op === "update") {
+      data.state.docs[command.id].title = command.title;
+      writeStore.files["slash-documents"] = JSON.stringify(data);
+    } else {
+      const old = command.op === "append" ? JSON.parse(writeStore.files[`page-${command.id}`] || "[]") : [];
+      writeStore.files[`page-${command.id}`] = JSON.stringify([...old, ...JSON.parse(command.content)]);
+    }
+    return { id: command.id };
+  };
+  const services = createServices({ read: writeStore.read, dispatch, writesAllowed: () => true });
+  const writeServer = createHttpServer({
+    services,
+    mcp: createMcpHandler({ services, writesAllowed: () => true }),
+    getToken: () => TOKEN,
+    writesAllowed: () => true,
+  });
+  const wport = await writeServer.start(0);
+  t.after(() => writeServer.stop());
+  const json = { ...auth, "Content-Type": "application/json" };
+
+  assert.equal((await request(wport, { path: "/v1/status", headers: auth })).body.readOnly, false);
+
+  const created = await request(wport, { method: "POST", path: "/v1/documents", headers: json, body: { title: "Nova", content: "Olá **mundo**" } });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.text, "Olá mundo");
+
+  const renamed = await request(wport, { method: "PATCH", path: `/v1/documents/${created.body.id}`, headers: json, body: { title: "Renomeada" } });
+  assert.equal(renamed.body.title, "Renomeada");
+
+  const appended = await request(wport, { method: "POST", path: `/v1/documents/${created.body.id}/append`, headers: json, body: { content: "- item" } });
+  assert.equal(appended.body.text, "Olá mundo\n- item");
+
+  const replaced = await request(wport, { method: "PUT", path: `/v1/documents/${created.body.id}/content`, headers: json, body: { content: "novo" } });
+  assert.equal(replaced.body.text, "novo");
+
+  // Corpo precisa ser JSON (objeto) com Content-Type correto.
+  const noType = await request(wport, { method: "POST", path: "/v1/documents", headers: auth, body: { title: "x" } });
+  assert.equal(noType.status, 415);
+  const badJson = await request(wport, { method: "POST", path: "/v1/documents", headers: json, body: "{x" });
+  assert.equal(badJson.status, 400);
+  const arrayBody = await request(wport, { method: "POST", path: "/v1/documents", headers: json, body: [] });
+  assert.equal(arrayBody.status, 400);
+
+  const hidden = await request(wport, { method: "POST", path: `/v1/documents/${IDS.secreta}/append`, headers: json, body: { content: "x" } });
+  assert.equal(hidden.status, 404);
+  assert.equal(commands.length, 4, "só as 4 escritas válidas chegaram na janela");
+
+  // MCP: ferramentas de escrita aparecem e funcionam.
+  const list = await rpc(wport, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const tools = list.body.result.tools;
+  assert.deepEqual(tools.map((x) => x.name), [...TOOL_NAMES.slice(0, -1), ...WRITE_TOOL_NAMES, TOOL_NAMES.at(-1)]);
+  assert.equal(tools.find((x) => x.name === "slash_replace_document_content").annotations.destructiveHint, true);
+  assert.equal(tools.find((x) => x.name === "slash_append_to_document").annotations.readOnlyHint, false);
+  const init = await rpc(wport, { jsonrpc: "2.0", id: 2, method: "initialize", params: {} });
+  assert.match(init.body.result.instructions, /escrita está liberada/);
+
+  const call = await rpc(wport, {
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name: "slash_append_to_document", arguments: { id: IDS.reuniao, content: "via MCP" } },
+  });
+  assert.equal(call.body.result.isError, false);
+  assert.match(call.body.result.structuredContent.text, /via MCP$/);
+
+  const update = await rpc(wport, {
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/call",
+    params: { name: "slash_update_document", arguments: { id: IDS.reuniao, title: "Pelo MCP" } },
+  });
+  assert.equal(update.body.result.structuredContent.title, "Pelo MCP");
+
+  const badTags = await rpc(wport, {
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: { name: "slash_create_document", arguments: { title: "x", tagIds: "tag-ideia" } },
+  });
+  assert.equal(badTags.body.result.isError, true);
+});
+
+test("escrita desligada: ferramentas MCP de escrita não existem", async () => {
+  const r = await rpc(port, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "slash_create_document", arguments: { title: "x" } },
+  });
+  assert.equal(r.body.error.code, -32602);
 });

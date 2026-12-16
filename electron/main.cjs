@@ -292,7 +292,7 @@ ipcMain.handle("data:backup", async (e) => {
 
 ipcMain.handle("data:open-backup", (_e, dir) => (backupDirs.has(dir) ? shell.openPath(dir) : null));
 
-// ---------- Slash Connect (API local somente leitura para agentes de IA, ver docs/slash-connect.md) ----------
+// ---------- Slash Connect (API local para agentes de IA, ver docs/slash-connect.md) ----------
 
 // Só estes arquivos podem ser lidos pelo Slash Connect (as configurações, com o hash da senha, nunca).
 const CONNECT_READABLE = /^(slash-documents|slash-planner|(page|canvas)-[0-9a-f-]{36})$/;
@@ -311,8 +311,41 @@ async function readForConnect(name) {
   }
 }
 
+// A escrita é aplicada pela janela (mesmos stores da interface), nunca direto nos arquivos:
+// o comando vai por IPC e a resposta volta por "connect:command-result".
+const COMMAND_TIMEOUT_MS = 15_000;
+const pendingCommands = new Map();
+
+function sendConnectCommand(command) {
+  const win = BrowserWindow.getAllWindows()[0];
+  const unavailable = (message) => ({ ok: false, error: { code: "app_unavailable", message, status: 503 } });
+  if (relocating) return Promise.resolve(unavailable("Os dados estão sendo movidos"));
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) {
+    return Promise.resolve(unavailable("A janela do Slash não está pronta. Tente de novo em instantes."));
+  }
+  const id = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingCommands.delete(id);
+      resolve({ ok: false, error: { code: "timeout", message: "O Slash não respondeu a tempo", status: 504 } });
+    }, COMMAND_TIMEOUT_MS);
+    pendingCommands.set(id, { resolve, timer, senderId: win.webContents.id });
+    win.webContents.send("connect:command", id, command);
+  });
+}
+
+ipcMain.on("connect:command-result", (e, id, response) => {
+  const pending = pendingCommands.get(id);
+  // Só a janela que recebeu o comando pode responder por ele.
+  if (!pending || e.sender.id !== pending.senderId) return;
+  clearTimeout(pending.timer);
+  pendingCommands.delete(id);
+  pending.resolve(response);
+});
+
 const connect = createConnect({
   read: readForConnect,
+  sendCommand: sendConnectCommand,
   readConfig,
   writeConfig,
   safeStorage,
@@ -322,6 +355,7 @@ const connect = createConnect({
 
 ipcMain.handle("connect:status", () => connect.status());
 ipcMain.handle("connect:set-enabled", (_e, enabled) => connect.setEnabled(Boolean(enabled)));
+ipcMain.handle("connect:set-allow-writes", (_e, allow) => connect.setAllowWrites(Boolean(allow)));
 ipcMain.handle("connect:get-token", () => connect.getToken());
 ipcMain.handle("connect:regenerate-token", () => connect.regenerateToken());
 

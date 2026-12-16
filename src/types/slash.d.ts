@@ -48,10 +48,15 @@ interface SlashBridge {
     /** Avisa a cada mudança; devolve a função que para de ouvir. */
     onStatus: (callback: (status: SlashUpdateStatus) => void) => () => void;
   };
-  /** Slash Connect: API local somente leitura para agentes de IA (electron/connect/). */
+  /** Slash Connect: API local para agentes de IA (electron/connect/). */
   connect: {
     status: () => Promise<SlashConnectStatus>;
     setEnabled: (enabled: boolean) => Promise<SlashConnectStatus>;
+    /** Libera ou bloqueia criar e editar páginas pelo Slash Connect. */
+    setAllowWrites: (allow: boolean) => Promise<SlashConnectStatus>;
+    /** Comandos de escrita vindos do Slash Connect (ver components/providers/connect-bridge.tsx). */
+    onCommand: (callback: (id: string, command: SlashConnectCommand) => void) => () => void;
+    respond: (id: string, response: SlashConnectResponse) => void;
     getToken: () => Promise<string>;
     /** Gera um token novo; o anterior para de funcionar na hora. */
     regenerateToken: () => Promise<string>;
@@ -73,7 +78,23 @@ interface SlashConnectStatus {
   lastRequestAt: number | null;
   /** O token está cifrado pelo sistema (DPAPI no Windows). */
   tokenEncrypted: boolean;
+  /** Agentes podem criar e editar páginas. */
+  allowWrites: boolean;
+  /** Escritas feitas desde que o app abriu. */
+  writes: number;
+  lastWriteAt: number | null;
 }
+
+/** Comando de escrita já validado pelo processo principal. `content` é o JSON dos blocos do BlockNote. */
+type SlashConnectCommand =
+  | { op: "create"; title: string; parentId: string | null; icon: string | null; tagIds: string[]; content: string | null }
+  | { op: "update"; id: string; title?: string; icon?: string | null }
+  | { op: "append"; id: string; content: string }
+  | { op: "replace"; id: string; content: string };
+
+type SlashConnectResponse =
+  | { ok: true; result: unknown }
+  | { ok: false; error: { code: string; message: string; status?: number } };
 
 /** Estado da atualização automática (electron/updater.cjs). */
 interface SlashUpdateStatus {

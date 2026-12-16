@@ -2,7 +2,8 @@
 //
 // JSON-RPC 2.0 sem estado, servido em POST /mcp pela mesma API HTTP (transporte "Streamable HTTP",
 // respondendo sempre com application/json). Todas as ferramentas chamam os serviços de services.cjs,
-// os mesmos usados pelas rotas REST. Nesta fase só existem ferramentas de leitura.
+// os mesmos usados pelas rotas REST. As ferramentas de escrita só aparecem (e só funcionam)
+// com "Permitir escrita" ligado nas Configurações.
 const { ConnectError } = require("./services.cjs");
 
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -11,6 +12,9 @@ const LATEST_VERSION = SUPPORTED_VERSIONS[0];
 const DATE = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Data no formato AAAA-MM-DD" };
 const LIMIT = { type: "integer", minimum: 1, maximum: 200 };
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const MARKDOWN =
+  "Markdown: títulos (#), listas (-, 1., - [ ]), citações (>), blocos de código (```), **negrito**, *itálico*, `código` e [links](https://...).";
 
 /** Ferramentas: nome → descrição, esquema de entrada e qual serviço chamar. */
 const TOOLS = [
@@ -114,6 +118,68 @@ const TOOLS = [
     run: (s) => s.listTags(),
   },
   {
+    name: "slash_create_document",
+    title: "Criar página",
+    write: true,
+    annotations: WRITE,
+    description: `Cria uma página nova no Slash, opcionalmente dentro de outra página e já com conteúdo. ${MARKDOWN}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", maxLength: 300 },
+        content: { type: "string", description: "Conteúdo em Markdown" },
+        parentId: { type: "string", description: 'Id da página-pai (omita ou use "root" para a raiz)' },
+        icon: { type: "string", description: "Um emoji" },
+        tagIds: { type: "array", items: { type: "string" } },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+    run: (s, a) => s.createDocument(a),
+  },
+  {
+    name: "slash_update_document",
+    title: "Renomear página",
+    write: true,
+    annotations: { ...WRITE, idempotentHint: true },
+    description: "Muda o título e/ou o ícone (emoji) de uma página. Use icon vazio para remover o ícone.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, title: { type: "string", maxLength: 300 }, icon: { type: "string" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    run: (s, { id, ...rest }) => s.updateDocument(id, rest),
+  },
+  {
+    name: "slash_append_to_document",
+    title: "Acrescentar à página",
+    write: true,
+    annotations: WRITE,
+    description: `Acrescenta conteúdo ao fim de uma página, sem mexer no que já existe. ${MARKDOWN}`,
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, content: { type: "string", minLength: 1 } },
+      required: ["id", "content"],
+      additionalProperties: false,
+    },
+    run: (s, a) => s.appendToDocument(a.id, a),
+  },
+  {
+    name: "slash_replace_document_content",
+    title: "Substituir conteúdo da página",
+    write: true,
+    annotations: { ...WRITE, destructiveHint: true, idempotentHint: true },
+    description: `Substitui TODO o conteúdo de uma página (o anterior é perdido). Prefira slash_append_to_document quando possível. ${MARKDOWN}`,
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, content: { type: "string" } },
+      required: ["id", "content"],
+      additionalProperties: false,
+    },
+    run: (s, a) => s.replaceDocumentContent(a.id, a),
+  },
+  {
     name: "slash_list_folders",
     title: "Listar pastas",
     description: "Pastas da seção Organizar, com os ids das páginas de cada uma.",
@@ -122,9 +188,12 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS =
-  "Slash Connect dá acesso somente leitura ao workspace local do Slash (páginas, pastas, etiquetas, tarefas, agenda e diário). " +
+const INSTRUCTIONS_READ =
+  "Slash Connect dá acesso ao workspace local do Slash (páginas, pastas, etiquetas, tarefas, agenda e diário). " +
   "Páginas na lixeira ou protegidas por senha nunca aparecem. Comece por slash_workspace ou slash_search.";
+const INSTRUCTIONS_WRITE =
+  " A escrita está liberada: dá para criar páginas e escrever nelas. Antes de escrever numa página existente, " +
+  "leia-a com slash_get_document; prefira acrescentar (slash_append_to_document) a substituir o conteúdo.";
 
 const rpcError = (id, code, message, data) => ({
   jsonrpc: "2.0",
@@ -142,8 +211,14 @@ function validateArgs(tool, args) {
   }
   for (const [name, value] of Object.entries(args)) {
     const spec = properties[name];
+    if (spec && spec.type === "array" && !Array.isArray(value)) {
+      throw new ConnectError("invalid_argument", `"${name}" deve ser uma lista`);
+    }
+  }
+  for (const [name, value] of Object.entries(args)) {
+    const spec = properties[name];
     if (!spec) throw new ConnectError("invalid_argument", `Argumento desconhecido "${name}"`);
-    const type = spec.type === "integer" ? "number" : spec.type;
+    const type = spec.type === "integer" ? "number" : spec.type === "array" ? "object" : spec.type;
     if (typeof value !== type) throw new ConnectError("invalid_argument", `"${name}" deve ser do tipo ${spec.type}`);
     if (spec.enum && !spec.enum.includes(value)) {
       throw new ConnectError("invalid_argument", `"${name}" deve ser um de: ${spec.enum.join(", ")}`);
@@ -154,16 +229,18 @@ function validateArgs(tool, args) {
 
 /**
  * Cria o tratador MCP.
- * @param {{ services: ReturnType<import("./services.cjs").createServices>, version?: string }} deps
+ * @param {{ services: ReturnType<import("./services.cjs").createServices>, version?: string, writesAllowed?: () => boolean }} deps
  */
-function createMcpHandler({ services, version = "0.0.0" }) {
-  const publicTools = TOOLS.map(({ name, title, description, inputSchema }) => ({
+function createMcpHandler({ services, version = "0.0.0", writesAllowed = () => false }) {
+  const describe = ({ name, title, description, inputSchema, annotations = READ_ONLY }) => ({
     name,
     title,
     description,
     inputSchema,
-    annotations: { title, ...READ_ONLY },
-  }));
+    annotations: { title, ...annotations },
+  });
+  /** Ferramentas disponíveis agora: as de escrita só com a escrita liberada. */
+  const available = () => TOOLS.filter((t) => !t.write || writesAllowed());
 
   async function handleMessage(message) {
     if (!message || typeof message !== "object" || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
@@ -185,16 +262,16 @@ function createMcpHandler({ services, version = "0.0.0" }) {
             protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : LATEST_VERSION,
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: "slash-connect", title: "Slash Connect", version },
-            instructions: INSTRUCTIONS,
+            instructions: INSTRUCTIONS_READ + (writesAllowed() ? INSTRUCTIONS_WRITE : ""),
           },
         };
       }
       case "ping":
         return { jsonrpc: "2.0", id, result: {} };
       case "tools/list":
-        return { jsonrpc: "2.0", id, result: { tools: publicTools } };
+        return { jsonrpc: "2.0", id, result: { tools: available().map(describe) } };
       case "tools/call": {
-        const tool = TOOLS.find((t) => t.name === (params && params.name));
+        const tool = available().find((t) => t.name === (params && params.name));
         if (!tool) return rpcError(id, -32602, `Ferramenta desconhecida: ${params && params.name}`);
         try {
           const args = validateArgs(tool, params.arguments);
@@ -233,7 +310,12 @@ function createMcpHandler({ services, version = "0.0.0" }) {
     return handleMessage(body);
   }
 
-  return { handle, tools: publicTools };
+  return { handle, tools: () => available().map(describe) };
 }
 
-module.exports = { createMcpHandler, SUPPORTED_VERSIONS, TOOL_NAMES: TOOLS.map((t) => t.name) };
+module.exports = {
+  createMcpHandler,
+  SUPPORTED_VERSIONS,
+  TOOL_NAMES: TOOLS.filter((t) => !t.write).map((t) => t.name),
+  WRITE_TOOL_NAMES: TOOLS.filter((t) => t.write).map((t) => t.name),
+};

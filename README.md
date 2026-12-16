@@ -50,8 +50,9 @@ seguintes funcionam normalmente.
 
 ## Slash Connect (integração com agentes de IA)
 
-API local **somente leitura** (REST + MCP) em `127.0.0.1`, protegida por token. Vem desligada; para ligar, use
-**Configurações → Slash Connect**. Páginas na lixeira e protegidas por senha nunca são expostas.
+API local (REST + MCP) em `127.0.0.1`, protegida por token, para agentes de IA lerem o Slash e, com
+**Permitir escrita** ligado, criarem páginas e escreverem nelas. Vem desligada; para ligar, use
+**Configurações → Slash Connect**. Páginas na lixeira e protegidas por senha nunca são expostas nem alteradas.
 Detalhes em [docs/slash-connect.md](docs/slash-connect.md). Testes: `npm test`.
 
 ## Onde ficam os dados

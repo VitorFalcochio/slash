@@ -1,7 +1,9 @@
-// Camada de serviços do Slash Connect: acesso SOMENTE LEITURA aos dados do Slash.
+// Camada de serviços do Slash Connect: leitura dos dados do Slash e escrita controlada de páginas.
 //
 // Usada pela API HTTP e pela camada MCP (as duas chamam exatamente estas funções).
-// Não grava nada: os arquivos continuam sendo escritos só pelo próprio app (renderer → IPC → main).
+// Os serviços nunca gravam arquivos: a leitura usa `read`, e a escrita valida o pedido e manda um
+// comando (`dispatch`) para a janela do app, que aplica pelos mesmos stores da interface. Assim o
+// estado em memória do app e os arquivos nunca ficam em conflito.
 //
 // Visibilidade (vale para listagens, busca, índice e leitura direta):
 //   - páginas arquivadas (lixeira) ficam de fora;
@@ -9,7 +11,11 @@
 //     mostrar uma subpágina sem revelar onde ela está);
 //   - uma página escondida responde "não encontrada", igual a um id que não existe.
 // As configurações (slash-settings, que guardam o hash da senha mestra) nunca são lidas.
+//
+// Escrita (só com "Permitir escrita" ligado): criar página, renomear/trocar ícone, acrescentar ao fim
+// e substituir o conteúdo. Nunca apaga páginas e nunca mexe em páginas escondidas ou em páginas-canvas.
 const { pageJsonToText } = require("./text-extract.cjs");
+const { markdownToBlocks } = require("./markdown.cjs");
 
 class ConnectError extends Error {
   constructor(code, message, status = 400) {
@@ -21,6 +27,8 @@ class ConnectError extends Error {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LIMIT = 200;
+const MAX_TITLE = 300;
+const MAX_CONTENT = 256 * 1024;
 
 /** Remove acentos e caixa, para "reuniao" achar "Reunião". */
 function normalize(text) {
@@ -63,13 +71,46 @@ function checkDate(value, name) {
 
 const docTitle = (title) => (typeof title === "string" && title.trim()) || "Sem título";
 
+function checkTitle(title, required) {
+  if (title === undefined && !required) return undefined;
+  if (typeof title !== "string") throw new ConnectError("invalid_argument", '"title" deve ser texto');
+  const value = title.replace(/[\r\n]+/g, " ").trim();
+  if (value.length > MAX_TITLE) throw new ConnectError("invalid_argument", `"title" pode ter até ${MAX_TITLE} caracteres`);
+  return value;
+}
+
+function checkIcon(icon) {
+  if (icon === undefined) return undefined;
+  if (icon === null || icon === "") return null;
+  // Ícone é um emoji (um "caractere" visual, que pode ter vários pontos de código).
+  if (typeof icon !== "string" || [...icon].length > 8 || /[\s<>]/.test(icon)) {
+    throw new ConnectError("invalid_argument", '"icon" deve ser um emoji');
+  }
+  return icon;
+}
+
+function checkContent(content, required) {
+  if (content === undefined && !required) return undefined;
+  if (typeof content !== "string") throw new ConnectError("invalid_argument", '"content" deve ser texto (Markdown)');
+  if (Buffer.byteLength(content, "utf8") > MAX_CONTENT) {
+    throw new ConnectError("invalid_argument", `"content" pode ter até ${MAX_CONTENT / 1024} KB`);
+  }
+  return content;
+}
+
 /**
  * Cria os serviços.
- * @param {{ read: (name: string) => Promise<string | null> }} deps
+ * @param {{
+ *   read: (name: string) => Promise<string | null>,
+ *   dispatch?: (command: object) => Promise<any>,
+ *   writesAllowed?: () => boolean,
+ * }} deps
  *   `read` recebe os mesmos nomes do armazenamento do app ("slash-documents", "slash-planner",
  *   "page-<uuid>", "canvas-<uuid>") e devolve o texto salvo (ou null).
+ *   `dispatch` envia um comando de escrita para a janela do app e devolve a resposta dela.
+ *   `writesAllowed` diz se a escrita está liberada nas Configurações.
  */
-function createServices({ read }) {
+function createServices({ read, dispatch, writesAllowed = () => false }) {
   if (typeof read !== "function") throw new Error("createServices precisa de uma função read");
 
   // Cache do texto extraído: só refaz a extração quando o arquivo mudou.
@@ -440,7 +481,99 @@ function createServices({ read }) {
     return { total: entries.length, items };
   }
 
+  // ---------- Escrita ----------
+
+  function assertWritable() {
+    if (!writesAllowed() || typeof dispatch !== "function") {
+      throw new ConnectError(
+        "write_disabled",
+        "A escrita está desligada. Ative em Configurações → Slash Connect → Permitir escrita.",
+        403,
+      );
+    }
+  }
+
+  /** Página que pode receber escrita: visível e de texto (não canvas). */
+  async function writableDoc(id) {
+    if (typeof id !== "string" || !id) throw new ConnectError("invalid_argument", "Informe o id da página");
+    const ctx = await snapshot();
+    if (!ctx.visible.has(id)) throw new ConnectError("not_found", "Página não encontrada", 404);
+    return { ctx, doc: ctx.docs[id] };
+  }
+
+  function rejectCanvas(doc) {
+    if (doc.kind === "canvas") {
+      throw new ConnectError("unsupported", "Páginas-canvas (desenho) não recebem texto pelo Slash Connect", 409);
+    }
+  }
+
+  async function createDocument(input = {}) {
+    assertWritable();
+    const title = checkTitle(input.title, true);
+    const icon = checkIcon(input.icon);
+    const content = checkContent(input.content, false);
+    const parentId = input.parentId === undefined || input.parentId === null || input.parentId === "root" ? null : input.parentId;
+    const tagIds = input.tagIds === undefined ? [] : input.tagIds;
+    if (!Array.isArray(tagIds) || tagIds.some((t) => typeof t !== "string")) {
+      throw new ConnectError("invalid_argument", '"tagIds" deve ser uma lista de ids');
+    }
+    const ctx = await snapshot();
+    if (parentId !== null) {
+      if (typeof parentId !== "string" || !ctx.visible.has(parentId)) {
+        throw new ConnectError("not_found", "Página-pai não encontrada", 404);
+      }
+    }
+    for (const tagId of tagIds) {
+      if (!ctx.tags[tagId]) throw new ConnectError("not_found", `Etiqueta não encontrada: ${tagId}`, 404);
+    }
+    const blocks = content ? markdownToBlocks(content) : null;
+    const { id } = await dispatch({
+      op: "create",
+      title,
+      parentId,
+      icon: icon ?? null,
+      tagIds: [...new Set(tagIds)],
+      content: blocks ? JSON.stringify(blocks) : null,
+    });
+    return getDocument(id);
+  }
+
+  async function updateDocument(id, input = {}) {
+    assertWritable();
+    const title = checkTitle(input.title, false);
+    const icon = checkIcon(input.icon);
+    if (title === undefined && icon === undefined) {
+      throw new ConnectError("invalid_argument", 'Informe "title" e/ou "icon"');
+    }
+    await writableDoc(id);
+    await dispatch({ op: "update", id, ...(title !== undefined && { title }), ...(icon !== undefined && { icon }) });
+    return getDocument(id, { includeText: false });
+  }
+
+  async function appendToDocument(id, input = {}) {
+    assertWritable();
+    const content = checkContent(input.content, true);
+    if (!content.trim()) throw new ConnectError("invalid_argument", '"content" está vazio');
+    const { doc } = await writableDoc(id);
+    rejectCanvas(doc);
+    await dispatch({ op: "append", id, content: JSON.stringify(markdownToBlocks(content)) });
+    return getDocument(id);
+  }
+
+  async function replaceDocumentContent(id, input = {}) {
+    assertWritable();
+    const content = checkContent(input.content, true);
+    const { doc } = await writableDoc(id);
+    rejectCanvas(doc);
+    await dispatch({ op: "replace", id, content: JSON.stringify(markdownToBlocks(content)) });
+    return getDocument(id);
+  }
+
   return {
+    createDocument,
+    updateDocument,
+    appendToDocument,
+    replaceDocumentContent,
     getWorkspace,
     listDocuments,
     getDocument,

@@ -5,7 +5,8 @@
 //   - toda requisição precisa de "Authorization: Bearer <token>" (comparação em tempo constante);
 //   - o cabeçalho Host precisa ser 127.0.0.1/localhost na porta certa (proteção contra DNS rebinding);
 //   - requisições com cabeçalho Origin (vindas de páginas web no navegador) são recusadas;
-//   - sem CORS, somente leitura (GET nas rotas REST; POST só em /mcp, cujas ferramentas só leem);
+//   - sem CORS; escrita só nas rotas de página listadas em `writeRoutes`, só com JSON e só se
+//     "Permitir escrita" estiver ligado (a checagem fica nos serviços);
 //   - corpo limitado e muitas falhas de autenticação seguidas são freadas.
 const http = require("node:http");
 const crypto = require("node:crypto");
@@ -69,16 +70,39 @@ const opt = (value) => (value === null ? undefined : value);
  *   getToken: () => string | null,
  *   version?: string,
  *   onRequest?: (info: { method: string, path: string, status: number }) => void,
+ *   writesAllowed?: () => boolean,
  * }} deps
  */
-function createHttpServer({ services, mcp, getToken, version = "0.0.0", onRequest }) {
+function createHttpServer({ services, mcp, getToken, version = "0.0.0", onRequest, writesAllowed = () => false }) {
   let server = null;
   let port = null;
   let authFailures = [];
 
-  /** Rotas REST (todas GET). Recebem os parâmetros da URL e devolvem o JSON da resposta. */
+  /** Rotas de escrita: [método, padrão, função(corpo, match), status de sucesso]. */
+  const writeRoutes = [
+    ["POST", /^\/v1\/documents$/, (body) => services.createDocument(body), 201],
+    ["PATCH", /^\/v1\/documents\/([^/]+)$/, (body, m) => services.updateDocument(decodeURIComponent(m[1]), body), 200],
+    ["POST", /^\/v1\/documents\/([^/]+)\/append$/, (body, m) => services.appendToDocument(decodeURIComponent(m[1]), body), 200],
+    ["PUT", /^\/v1\/documents\/([^/]+)\/content$/, (body, m) => services.replaceDocumentContent(decodeURIComponent(m[1]), body), 200],
+  ];
+
+  async function readJson(req) {
+    if (!/^application\/json\b/i.test(String(req.headers["content-type"] || ""))) {
+      throw new ConnectError("unsupported_media_type", "Envie o corpo como application/json", 415);
+    }
+    try {
+      const body = JSON.parse(await readBody(req));
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
+      return body;
+    } catch (error) {
+      if (error instanceof ConnectError) throw error;
+      throw new ConnectError("invalid_json", "O corpo deve ser um objeto JSON válido");
+    }
+  }
+
+  /** Rotas REST de leitura (GET). Recebem os parâmetros da URL e devolvem o JSON da resposta. */
   const routes = [
-    [/^\/v1\/status$/, () => ({ name: "slash-connect", version, readOnly: true })],
+    [/^\/v1\/status$/, () => ({ name: "slash-connect", version, readOnly: !writesAllowed() })],
     [/^\/v1\/workspace$/, () => services.getWorkspace()],
     [
       /^\/v1\/documents$/,
@@ -176,7 +200,11 @@ function createHttpServer({ services, mcp, getToken, version = "0.0.0", onReques
     }
 
     if (req.method !== "GET") {
-      return sendError(res, 405, "method_not_allowed", "Esta fase do Slash Connect é somente leitura", { Allow: "GET" });
+      for (const [method, pattern, run, status] of writeRoutes) {
+        const match = pattern.exec(url.pathname);
+        if (match && method === req.method) return send(res, status, await run(await readJson(req), match));
+      }
+      return sendError(res, 405, "method_not_allowed", "Método não permitido nesta rota");
     }
     for (const [pattern, run] of routes) {
       const match = pattern.exec(url.pathname);

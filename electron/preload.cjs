@@ -36,6 +36,14 @@ contextBridge.exposeInMainWorld("slash", {
   connect: {
     status: () => ipcRenderer.invoke("connect:status"),
     setEnabled: (enabled) => ipcRenderer.invoke("connect:set-enabled", enabled),
+    setAllowWrites: (allow) => ipcRenderer.invoke("connect:set-allow-writes", allow),
+    /** Recebe os comandos de escrita; a resposta volta com respond(id, resposta). */
+    onCommand: (callback) => {
+      const listener = (_e, id, command) => callback(id, command);
+      ipcRenderer.on("connect:command", listener);
+      return () => ipcRenderer.removeListener("connect:command", listener);
+    },
+    respond: (id, response) => ipcRenderer.send("connect:command-result", id, response),
     getToken: () => ipcRenderer.invoke("connect:get-token"),
     regenerateToken: () => ipcRenderer.invoke("connect:regenerate-token"),
   },

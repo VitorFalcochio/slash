@@ -13,6 +13,7 @@ import { usePageContent } from "@/lib/use-page-content";
 import { useEffect } from "react";
 import { useDocuments, type Doc } from "@/store/documents";
 import { useSettings } from "@/store/settings";
+import { useUi } from "@/store/ui";
 
 const Editor = dynamic(() => import("@/components/editor/editor"), { ssr: false });
 const Canvas = dynamic(() => import("@/components/canvas/canvas"), { ssr: false });
@@ -110,13 +111,15 @@ function CanvasBody({ doc }: { doc: Doc }) {
  */
 function PageBody({ doc }: { doc: Doc }) {
   const update = useDocuments((s) => s.update);
-  const page = usePageContent(doc.id);
+  // Conteúdo alterado pelo Slash Connect: lê de novo e recria o editor com o texto novo.
+  const revision = useUi((s) => s.contentRevisions[doc.id] ?? 0);
+  const page = usePageContent(doc.id, revision);
 
   return (
     <>
       {page.status === "ready" && (
         <Editor
-          key={doc.id}
+          key={`${doc.id}:${revision}`}
           initialContent={page.content}
           onConvertToCanvas={() => update(doc.id, { kind: "canvas" })}
           onChange={(serialize) =>

@@ -1,6 +1,6 @@
 // Conteúdo das páginas: cada uma tem o próprio arquivo (pages/<id>.json no app nativo),
 // lido só quando a página é aberta e gravado só depois de uma pausa na digitação.
-import { appStorage, backend } from "./storage";
+import { appStorage, backend, storageWritable } from "./storage";
 
 const SAVE_DELAY = 500;
 
@@ -39,6 +39,19 @@ export function flushPageContent(id?: string) {
     void appStorage.setItem(key(target), item.serialize());
     item.onSaved?.();
   }
+}
+
+/**
+ * Grava já, descartando o que estava na fila desta página, e só termina quando o arquivo foi gravado.
+ * Lança erro se não der para gravar (usado pelo Slash Connect, que precisa confirmar a escrita).
+ */
+export async function writePageContentNow(id: string, content: string) {
+  const storage = backend();
+  if (!storage || !storageWritable()) throw new Error("O armazenamento do Slash está bloqueado");
+  const item = pending.get(id);
+  if (item) clearTimeout(item.timer);
+  pending.delete(id);
+  await storage.setItem(key(id), content);
 }
 
 /** Grava direto, sem esperar (usado na migração). */

@@ -6,9 +6,14 @@ import { flushPageContent, loadPageContent } from "./page-content";
 
 type PageContent = { status: "loading" } | { status: "ready"; content?: string } | { status: "error" };
 
-/** Carrega o conteúdo da página quando ela é aberta; ao sair, grava o que estava esperando a pausa. */
-export function usePageContent(id: string): PageContent {
-  const [state, setState] = useState<PageContent>({ status: "loading" });
+/**
+ * Carrega o conteúdo da página quando ela é aberta; ao sair, grava o que estava esperando a pausa.
+ * Mudar `revision` lê o arquivo de novo (conteúdo alterado por fora, ex.: Slash Connect).
+ */
+export function usePageContent(id: string, revision = 0): PageContent {
+  // Guarda de qual página/revisão é o estado: trocar uma das duas volta a "carregando" sem setState no efeito.
+  const key = `${id}:${revision}`;
+  const [state, setState] = useState<PageContent & { key?: string }>({ status: "loading" });
 
   useEffect(() => {
     let alive = true;
@@ -16,17 +21,17 @@ export function usePageContent(id: string): PageContent {
       .then((content) => {
         // Se a migração não rodou, o conteúdo antigo ainda está no store.
         const legacy = useDocuments.getState().docs[id]?.content;
-        if (alive) setState({ status: "ready", content: content ?? legacy ?? undefined });
+        if (alive) setState({ key, status: "ready", content: content ?? legacy ?? undefined });
       })
       .catch((error) => {
         console.error("Falha ao abrir a página", error);
-        if (alive) setState({ status: "error" });
+        if (alive) setState({ key, status: "error" });
       });
     return () => {
       alive = false;
       flushPageContent(id);
     };
-  }, [id]);
+  }, [id, key]);
 
-  return state;
+  return state.key === key ? state : { status: "loading" };
 }

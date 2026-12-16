@@ -403,7 +403,8 @@ function connectStatusText(status: SlashConnectStatus | null) {
   const last = status.lastRequestAt
     ? `último acesso às ${new Date(status.lastRequestAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
     : "nenhum acesso ainda";
-  return `Ativo em ${status.url} · ${status.requests} ${status.requests === 1 ? "requisição" : "requisições"} · ${last}`;
+  const writes = status.allowWrites ? ` · ${status.writes} ${status.writes === 1 ? "escrita" : "escritas"}` : "";
+  return `Ativo em ${status.url} · ${status.requests} ${status.requests === 1 ? "requisição" : "requisições"}${writes} · ${last}`;
 }
 
 function ConnectSection() {
@@ -443,6 +444,22 @@ function ConnectSection() {
     }
   };
 
+  const onAllowWrites = async (allow: boolean) => {
+    if (
+      allow &&
+      !confirm(
+        "Permitir que agentes de IA criem páginas e escrevam nelas?\n\nQuem tiver o token poderá acrescentar ou substituir o conteúdo das suas páginas (menos as da lixeira e as protegidas por senha). Nada é apagado.",
+      )
+    ) {
+      return;
+    }
+    try {
+      setStatus(await slash.connect.setAllowWrites(allow));
+    } catch (error) {
+      toast.error(`Não foi possível alterar: ${ipcMessage(error)}`);
+    }
+  };
+
   const revealToken = async () => {
     if (showToken) return setShowToken(false);
     setToken(await slash.connect.getToken());
@@ -468,9 +485,16 @@ function ConnectSection() {
     <>
       <Row
         title="Ativar Slash Connect"
-        description="Permite que agentes de IA no seu computador consultem páginas, tarefas, agenda e diário. Somente leitura."
+        description="Permite que agentes de IA no seu computador consultem páginas, tarefas, agenda e diário."
       >
         <Toggle checked={Boolean(status?.enabled)} onChange={onToggle} disabled={!status || busy} />
+      </Row>
+
+      <Row
+        title="Permitir escrita"
+        description="Deixa os agentes criarem páginas, renomearem e escreverem nelas. Nunca apagam páginas. Cada alteração mostra um aviso na tela."
+      >
+        <Toggle checked={Boolean(status?.allowWrites)} onChange={onAllowWrites} disabled={!status} />
       </Row>
 
       <div className="border-b border-border py-4">
@@ -524,8 +548,9 @@ function ConnectSection() {
       </div>
 
       <p className="py-4 text-xs text-muted">
-        A API só aceita conexões deste computador (127.0.0.1) e nunca altera seus dados. Páginas na lixeira e páginas
-        protegidas por senha (com as subpáginas delas) ficam de fora de todas as consultas e buscas.
+        A API só aceita conexões deste computador (127.0.0.1). Sem a escrita permitida, ela só lê seus dados. Páginas
+        na lixeira e páginas protegidas por senha (com as subpáginas delas) ficam de fora de todas as consultas, buscas e
+        alterações.
       </p>
     </>
   );
